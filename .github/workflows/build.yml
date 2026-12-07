@@ -1,0 +1,27 @@
+name: Build macOS app (legacy OS X)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build YaMusic.app (x86_64, lowest deployment target that links: 10.7 → 10.8 → 10.9)
+        run: ./build.sh
+      - name: Verify deployment target
+        run: |
+          out="$(vtool -show-build build/YaMusic.app/Contents/MacOS/YaMusic 2>/dev/null || otool -l build/YaMusic.app/Contents/MacOS/YaMusic)"
+          echo "$out"
+          echo "$out" | grep -E "minos 10\.(7|8|9)|version 10\.(7|8|9)" || { echo "::error::deployment target is above 10.9"; exit 1; }
+      - name: Package
+        run: |
+          cd build
+          ditto -c -k --keepParent YaMusic.app "YaMusic-mac$(cat MINOS.txt).zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YaMusic-legacy-mac
+          path: build/YaMusic-mac*.zip

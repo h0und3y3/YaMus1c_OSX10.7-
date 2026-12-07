@@ -1,8 +1,0 @@
-Package: com.yourcompany.yourproject
-Name: yourproject
-Version: 2.0
-Architecture: iphoneos-arm
-Description: Yandex Music client for iOS 6 by yourcompany
-Maintainer: yourcompany
-Author: yourcompany
-Section: Multimedia
