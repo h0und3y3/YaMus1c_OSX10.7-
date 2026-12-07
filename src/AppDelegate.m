@@ -3,6 +3,7 @@
 #import "YMPlayer.h"
 #import "YMUI.h"
 #import "YMAudio.h"
+#import "YMConfig.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kW = 420, kPlayerH = 180, kVizH = 84, kEqH = 152, kPlH = 292, kLoginH = 340;
