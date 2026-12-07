@@ -1,4 +1,4 @@
-name: Build macOS app (legacy OS X)
+name: Build macOS app
 
 on:
   push:
