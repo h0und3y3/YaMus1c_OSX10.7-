@@ -1,16 +1,10 @@
-name: Build macOS app
-
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
-
 jobs:
   build:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: "Build YaMusic.app (lowest target that links: 10.7, 10.8, 10.9)"
+      - name: Build YaMusic app
+        run: ./build.sh
       - name: Verify deployment target
         run: |
           out="$(vtool -show-build build/YaMusic.app/Contents/MacOS/YaMusic 2>/dev/null || otool -l build/YaMusic.app/Contents/MacOS/YaMusic)"
