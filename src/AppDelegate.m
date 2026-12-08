@@ -4,6 +4,7 @@
 #import "YMPlayer.h"
 #import "YMUI.h"
 #import "YMAudio.h"
+#import "YMConfig.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kW = 420, kPlayerH = 180, kVizH = 84, kEqH = 152, kPlH = 316, kLoginH = 340;
@@ -274,7 +275,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [v addSubview:YMLabel(NSMakeRect(20, 226, 320, 26), @"Яндекс Музыка", 20, YES, [YMTheme strong], NSCenterTextAlignment)];
     [v addSubview:YMLabel(NSMakeRect(20, 202, 320, 18), [NSString stringWithFormat:@"Версия %@", YM_VERSION], 12, NO, YM_DIM, NSCenterTextAlignment)];
 
-    NSString *txt = @"Приложение работает на исходниках автора ra11ndev\nTelegram - @YaMuPlayer\nGithub - https://github.com/onidrainn/YaMus1c\nАвтор идеи - @h0und3y3 (tg)";
+    NSString *txt = @"Приложение работает на исходниках автора ra1nndev\nTelegram - @YaMuPlayer\nGithub - https://github.com/onidrainn/YaMus1c\nАвтор идеи - @h0und3y3 (tg)";
     NSMutableParagraphStyle *ps = [[[NSMutableParagraphStyle alloc] init] autorelease];
     [ps setAlignment:NSCenterTextAlignment]; [ps setLineSpacing:5];
     NSMutableAttributedString *as = [[[NSMutableAttributedString alloc] initWithString:txt attributes:
