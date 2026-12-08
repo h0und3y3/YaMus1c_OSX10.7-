@@ -17,6 +17,7 @@
 // Все методы БЛОКИРУЮЩИЕ — вызывать из фонового потока.
 @interface YMAPI : NSObject
 @property (nonatomic, copy, readonly) NSString *token;
+@property (nonatomic, copy) NSString *waveMode;   // default / favorite / discover / popular
 - (instancetype)initWithToken:(NSString *)token;
 - (NSString *)uid:(NSError **)err;
 - (NSArray *)playlists:(NSError **)err;
@@ -24,6 +25,8 @@
 - (NSArray *)waveTracksReset:(BOOL)reset queue:(NSString *)queue error:(NSError **)err;
 - (void)resetWave;
 - (void)rotorFeedback:(NSString *)type trackId:(NSString *)tid played:(double)played;
+- (NSArray *)searchTracks:(NSString *)text error:(NSError **)err;
+- (BOOL)uploadFile:(NSString *)path toPlaylist:(YMPlaylist *)pl error:(NSError **)err;
 - (NSURL *)directMP3URLForTrack:(NSString *)tid error:(NSError **)err;
 - (NSData *)loadDataAtURL:(NSURL *)url;
 

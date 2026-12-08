@@ -82,6 +82,9 @@ static NSString *Form(NSArray *pairs) {
     NSMutableArray *seen;
     NSArray *lastBatch;
     BOOL radioStarted;
+    NSString *sessionId;
+    BOOL useSession;
+    NSDictionary *firstRes;
     NSMutableDictionary *directCache;
     NSMutableSet *likedSet;
 }
@@ -108,10 +111,12 @@ static NSMutableURLRequest *PlainRequest(NSURL *url) {
         seen = [[NSMutableArray alloc] init];
         directCache = [[NSMutableDictionary alloc] init];
         likedSet = [[NSMutableSet alloc] init];
+        useSession = YES; _waveMode = @"default";
+        [_waveMode retain];
     }
     return self;
 }
-- (void)dealloc { [_token release]; [uidCache release]; [batchId release]; [seen release]; [lastBatch release]; [directCache release]; [likedSet release]; [super dealloc]; }
+- (void)dealloc { [_token release]; [uidCache release]; [batchId release]; [seen release]; [lastBatch release]; [directCache release]; [likedSet release]; [sessionId release]; [firstRes release]; [_waveMode release]; [super dealloc]; }
 
 // Запрос к api.music.yandex.net с заголовками yandex_music.Client
 - (id)call:(NSString *)method path:(NSString *)path query:(NSArray *)q form:(NSArray *)form json:(NSDictionary *)json error:(NSError **)err {
@@ -240,9 +245,15 @@ static NSMutableURLRequest *PlainRequest(NSURL *url) {
 
 - (void)sendFeedback:(NSString *)type batch:(NSString *)batch track:(NSString *)tid played:(double)played {
     NSMutableDictionary *body = [NSMutableDictionary dictionaryWithObjectsAndKeys:type, @"type", [self nowISO], @"timestamp", nil];
-    if ([type isEqualToString:@"radioStarted"]) body[@"from"] = YM_WAVE_FROM;
     if (tid) body[@"trackId"] = tid;
     if ([type isEqualToString:@"trackFinished"] || [type isEqualToString:@"skip"]) body[@"totalPlayedSeconds"] = @(MAX(1.0, played));
+    if (sessionId) {   // сессионный API: {event, batchId}
+        NSMutableDictionary *b = [NSMutableDictionary dictionaryWithObject:body forKey:@"event"];
+        if (batch.length) b[@"batchId"] = batch;
+        [self call:@"POST" path:[NSString stringWithFormat:@"/rotor/session/%@/feedback", sessionId] query:nil form:nil json:b error:nil];
+        return;
+    }
+    if ([type isEqualToString:@"radioStarted"]) body[@"from"] = YM_WAVE_FROM;
     NSArray *q = batch.length ? @[@[@"batch-id", batch]] : nil;
     [self call:@"POST" path:[NSString stringWithFormat:@"/rotor/station/%@/feedback", YM_WAVE_STATION] query:q form:nil json:body error:nil];
 }
@@ -254,16 +265,45 @@ static NSMutableURLRequest *PlainRequest(NSURL *url) {
     [self sendFeedback:type batch:batchId track:full played:played];
 }
 
-- (void)resetWave { [batchId release]; batchId = nil; [seen removeAllObjects]; [lastBatch release]; lastBatch = nil; radioStarted = NO; }
+- (void)resetWave { [sessionId release]; sessionId = nil; [firstRes release]; firstRes = nil; useSession = YES; [batchId release]; batchId = nil; [seen removeAllObjects]; [lastBatch release]; lastBatch = nil; radioStarted = NO; }
+
+// Настоящая «Моя волна»: rotor session (как в современных клиентах), режим — diversity
+- (NSDictionary *)sessionNew:(NSError **)err {
+    NSString *mode = self.waveMode;
+    if (mode.length && ![mode isEqualToString:@"default"])
+        [self call:@"POST" path:[NSString stringWithFormat:@"/rotor/station/%@/settings3", YM_WAVE_STATION] query:nil form:nil
+              json:@{@"moodEnergy": @"all", @"diversity": mode, @"language": @"any"} error:nil];
+    NSDictionary *b = @{@"seeds": @[YM_WAVE_STATION], @"includeTracksInResponse": @YES, @"includeWaveModel": @YES, @"interactive": @YES};
+    NSDictionary *r = [self call:@"POST" path:@"/rotor/session/new" query:nil form:nil json:b error:err];
+    if (![r isKindOfClass:[NSDictionary class]] || !S(r[@"radioSessionId"])) return nil;
+    return r;
+}
 
 - (NSDictionary *)stationTracksQueue:(NSString *)queue error:(NSError **)err {
+    if (useSession) {
+        if (firstRes) { NSDictionary *r = [[firstRes retain] autorelease]; [firstRes release]; firstRes = nil; return r; }
+        if (sessionId) {
+            NSDictionary *r = [self call:@"POST" path:[NSString stringWithFormat:@"/rotor/session/%@/tracks", sessionId] query:nil form:nil
+                                    json:@{@"queue": queue.length ? @[queue] : @[]} error:err];
+            if ([r isKindOfClass:[NSDictionary class]]) return r;
+        }
+        useSession = NO; [sessionId release]; sessionId = nil;   // откат на старый станционный API
+    }
     NSMutableArray *q = [NSMutableArray arrayWithObject:@[@"settings2", @"True"]];
     if (queue.length) [q addObject:@[@"queue", queue]];
     return [self call:@"GET" path:[NSString stringWithFormat:@"/rotor/station/%@/tracks", YM_WAVE_STATION] query:q form:nil json:nil error:err];
 }
 
 - (NSArray *)waveTracksReset:(BOOL)reset queue:(NSString *)queueArg error:(NSError **)err {
-    if (reset || !radioStarted) { [self sendFeedback:@"radioStarted" batch:nil track:nil played:0]; radioStarted = YES; }
+    if (reset || !radioStarted) {
+        if (useSession && !sessionId) {
+            NSDictionary *r = [self sessionNew:err];
+            if (r) { sessionId = [S(r[@"radioSessionId"]) copy]; firstRes = [r retain]; }
+            else useSession = NO;
+        }
+        if (!sessionId) [self sendFeedback:@"radioStarted" batch:nil track:nil played:0];
+        radioStarted = YES;
+    }
     NSMutableArray *collected = [NSMutableArray array];
 
     for (int iter = 0; iter < 4; iter++) {
@@ -309,6 +349,45 @@ static NSMutableURLRequest *PlainRequest(NSURL *url) {
         }
     }
     return collected;
+}
+
+#pragma mark Поиск
+- (NSArray *)searchTracks:(NSString *)text error:(NSError **)err {
+    NSDictionary *r = [self call:@"GET" path:@"/search" query:@[@[@"text", text], @[@"nocorrect", @"False"], @[@"type", @"track"], @[@"page", @"0"], @[@"playlist-in-best", @"True"]] form:nil json:nil error:err];
+    if (![r isKindOfClass:[NSDictionary class]]) return nil;
+    NSArray *res = [r[@"tracks"] isKindOfClass:[NSDictionary class]] ? r[@"tracks"][@"results"] : nil;
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *d in res) { YMTrack *t = [YMTrack trackFromDict:d]; if (t) [out addObject:t]; }
+    return out;
+}
+
+#pragma mark Загрузка своих треков в плейлист (приватный loader API, не проверено)
+- (BOOL)uploadFile:(NSString *)path toPlaylist:(YMPlaylist *)pl error:(NSError **)err {
+    if (!pl || pl.isLikes || !pl.kind.length) { if (err) *err = YMErr(@"Выберите обычный плейлист (не «Мне нравится»)"); return NO; }
+    NSString *uid = [self uid:err]; if (!uid) return NO;
+    NSData *file = [NSData dataWithContentsOfFile:path];
+    if (!file.length) { if (err) *err = YMErr(@"Не удалось прочитать файл"); return NO; }
+    NSString *name = [[path lastPathComponent] stringByDeletingPathExtension];
+    NSDictionary *r = [self call:@"POST" path:@"/loader/upload-url"
+                           query:@[@[@"uid", uid], @[@"playlist-id", [NSString stringWithFormat:@"%@:%@", pl.uid ?: uid, pl.kind]], @[@"path", name]]
+                            form:nil json:nil error:err];
+    NSString *target = [r isKindOfClass:[NSDictionary class]] ? S(r[@"post-target"]) : nil;
+    if (!target.length) { if (err && !*err) *err = YMErr(@"Сервер не дал адрес загрузки"); return NO; }
+    NSString *bnd = @"----YMBoundary7MA4YWxkTrZu0gW";
+    NSMutableData *body = [NSMutableData data];
+    [body appendData:[[NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%@\"\r\nContent-Type: application/octet-stream\r\n\r\n", bnd, [path lastPathComponent]] dataUsingEncoding:NSUTF8StringEncoding]];
+    [body appendData:file];
+    [body appendData:[[NSString stringWithFormat:@"\r\n--%@--\r\n", bnd] dataUsingEncoding:NSUTF8StringEncoding]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:target] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:300];
+    req.HTTPMethod = @"POST"; req.HTTPBody = body;
+    [req setHTTPShouldHandleCookies:NO];
+    [req setValue:[@"multipart/form-data; boundary=" stringByAppendingString:bnd] forHTTPHeaderField:@"Content-Type"];
+    [req setValue:YM_USER_AGENT forHTTPHeaderField:@"User-Agent"];
+    [req setValue:[@"OAuth " stringByAppendingString:_token] forHTTPHeaderField:@"Authorization"];
+    NSInteger code = 0; NSError *e = nil;
+    SyncSend(req, &code, &e);
+    if (code < 200 || code >= 300) { if (err) *err = e ?: YMErr([NSString stringWithFormat:@"Загрузка отклонена (HTTP %ld)", (long)code]); return NO; }
+    return YES;
 }
 
 #pragma mark Прямая ссылка на MP3 (resolve_direct_mp3_url)

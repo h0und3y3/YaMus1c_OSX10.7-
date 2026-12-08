@@ -1,11 +1,12 @@
 #import "AppDelegate.h"
 #import "YMAPI.h"
+#import "YMConfig.h"
 #import "YMPlayer.h"
 #import "YMUI.h"
 #import "YMAudio.h"
 #import <QuartzCore/QuartzCore.h>
 
-static const CGFloat kW = 420, kPlayerH = 180, kVizH = 84, kEqH = 152, kPlH = 292, kLoginH = 340;
+static const CGFloat kW = 420, kPlayerH = 180, kVizH = 84, kEqH = 152, kPlH = 316, kLoginH = 340;
 
 static NSString *Fmt(double s) {
     if (!(s >= 0) || s > 1e7) s = 0;
@@ -103,7 +104,11 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     BOOL glowOn, notifyOn, restoringSelection;
     NSTextField *titleLabel, *artistLabel, *timeLabel, *durLabel, *statusLabel;
     YMSlider *seek;
-    YMButton *prevBtn, *playBtn, *nextBtn, *heartBtn, *dlBtn, *waveBtn, *plBtn, *eqBtn, *vizBtn;
+    YMButton *prevBtn, *playBtn, *nextBtn, *heartBtn, *dlBtn, *waveBtn, *plBtn, *eqBtn, *vizBtn, *modeBtn;
+    NSTextField *searchField;
+    NSArray *allPlaylists, *allTracks;
+    BOOL searchMode;
+    BOOL uploading;
 
     // панели
     BOOL showViz, showEQ, showPL;
@@ -406,7 +411,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     // вью принадлежат root; после удаления ссылки становятся висячими — обнуляем
     tokenField = nil; loginStatus = nil; codeLabel = nil; tokenBtn = nil; deviceBtn = nil;
     cover = nil; titleLabel = nil; artistLabel = nil; timeLabel = nil; durLabel = nil; statusLabel = nil; seek = nil;
-    prevBtn = nil; playBtn = nil; nextBtn = nil; heartBtn = nil; dlBtn = nil; waveBtn = nil; plBtn = nil; eqBtn = nil; vizBtn = nil;
+    prevBtn = nil; playBtn = nil; nextBtn = nil; heartBtn = nil; dlBtn = nil; waveBtn = nil; modeBtn = nil; searchField = nil; plBtn = nil; eqBtn = nil; vizBtn = nil;
     vizView = nil; eqPanel = nil; plPanel = nil; eqOnBtn = nil; plStatus = nil; plDownloadBtn = nil; plTable = nil; trTable = nil;
     [eqSliders release]; eqSliders = nil;
 }
@@ -541,7 +546,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [player stop]; [player stopWave]; [player setApi:nil];
     [YMAPI keychainDelete:@"token"];
     [api release]; api = nil;
-    [playlists release]; playlists = nil;
+    [playlists release]; playlists = nil; [allPlaylists release]; allPlaylists = nil; [allTracks release]; allTracks = nil;
     [tracks release]; tracks = nil;
     [coverShownFor release]; coverShownFor = nil;
     [coverImage release]; coverImage = nil;
@@ -601,6 +606,10 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     // Нижняя полоса: «Моя волна» стоит рядом с кнопкой разворота панели плейлистов
     waveBtn = [self addButton:YMIconWave title:@"Моя волна" frame:NSMakeRect(12, 157, 104, 22) action:@selector(toggleWave:)];
     waveBtn.pill = YES;
+    {   NSString *wm = [[NSUserDefaults standardUserDefaults] stringForKey:@"waveMode"] ?: @"default";
+        api.waveMode = wm;
+        modeBtn = [self addButton:YMIconNone title:[self waveModeTitle:wm] frame:NSMakeRect(232, 157, 104, 22) action:@selector(chooseWaveMode:)];
+        modeBtn.pill = YES; }
     plBtn = [self addButton:YMIconChevron title:@"Плейлисты" frame:NSMakeRect(122, 157, 104, 22) action:@selector(togglePL:)];
     plBtn.pill = YES;
     eqBtn  = [self addButton:YMIconEQ title:nil frame:NSMakeRect(kW - 78, 157, 30, 22) action:@selector(toggleEQ:)];
@@ -609,8 +618,8 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [self buildPanels];
     [self relayoutAnimated:NO];
     [self playerChanged:nil];
-    if (playlists) {      // после смены темы не перезапрашиваем плейлисты
-        [plTable reloadData]; [trTable reloadData];
+    if (allPlaylists) {      // после смены темы не перезапрашиваем плейлисты
+        searchMode = NO; [self applyFilter];
         NSUInteger idx = selectedPlaylist ? [playlists indexOfObject:selectedPlaylist] : NSNotFound;
         if (idx != NSNotFound) { restoringSelection = YES; [plTable selectRowIndexes:[NSIndexSet indexSetWithIndex:idx] byExtendingSelection:NO]; restoringSelection = NO; }
     } else [self loadPlaylists];
@@ -660,8 +669,25 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     plDownloadBtn = [YMButton buttonWithFrame:NSMakeRect(kW - 98, 5, 86, 18) icon:YMIconDownload title:@"Скачать всё" target:self action:@selector(downloadAll:)];
     plDownloadBtn.pill = YES;
     [plPanel addSubview:plDownloadBtn];
+    YMButton *upBtn = [YMButton buttonWithFrame:NSMakeRect(kW - 190, 5, 86, 18) icon:YMIconNone title:@"Загрузить…" target:self action:@selector(uploadToPlaylist:)];
+    upBtn.pill = YES;
+    [plPanel addSubview:upBtn];
+    [plStatus setFrame:NSMakeRect(104, 7, kW - 104 - 196, 14)];
 
-    CGFloat top = 28, h = kPlH - top;
+    searchField = [[[NSTextField alloc] initWithFrame:NSMakeRect(8, 28, kW - 16, 20)] autorelease];
+    [[searchField cell] setPlaceholderString:@"Поиск по плейлистам и трекам (Enter — искать в Яндекс Музыке)"];
+    [searchField setFont:YMFont(11, 0)];
+    [searchField setTextColor:YM_FG];
+    [searchField setDrawsBackground:YES];
+    [searchField setBackgroundColor:[YMTheme light] ? [NSColor colorWithCalibratedWhite:0.93 alpha:1] : [NSColor colorWithCalibratedWhite:0.16 alpha:1]];
+    [searchField setBezeled:NO]; [searchField setBordered:NO];
+    [searchField setFocusRingType:NSFocusRingTypeNone];
+    [searchField setDelegate:self];
+    [searchField setTarget:self]; [searchField setAction:@selector(searchEnter:)];
+    [[searchField cell] setSendsActionOnEndEditing:NO];
+    [plPanel addSubview:searchField];
+
+    CGFloat top = 52, h = kPlH - top;
     plTable = [[[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 140, h)] autorelease];
     NSTableColumn *pc = [[[NSTableColumn alloc] initWithIdentifier:@"pl"] autorelease];
     [pc setWidth:138];
@@ -769,8 +795,8 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
         NSArray *list = [a playlists:&e];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (a != api) return;
-            [playlists release]; playlists = [list retain];
-            [plTable reloadData];
+            [allPlaylists release]; allPlaylists = [list retain];
+            [self applyFilter];
             [plStatus setStringValue:list ? @"" : ([e localizedDescription] ?: @"ошибка")];
         });
     });
@@ -778,6 +804,8 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
 
 - (void)loadTracksFor:(YMPlaylist *)pl {
     [selectedPlaylist release]; selectedPlaylist = [pl retain];
+    searchMode = NO;
+    [allTracks release]; allTracks = nil;
     [tracks release]; tracks = nil;
     [trTable reloadData];
     [plStatus setStringValue:@"Загрузка треков…"];
@@ -787,8 +815,8 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
         NSArray *list = [a tracksOfPlaylist:pl error:&e];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (selectedPlaylist != pl || a != api) return;
-            tracks = [list retain];
-            [trTable reloadData];
+            [allTracks release]; allTracks = [list retain];
+            [self applyFilter];
             [plStatus setStringValue:list ? [NSString stringWithFormat:@"%lu треков", (unsigned long)[list count]] : ([e localizedDescription] ?: @"ошибка")];
         });
     });
@@ -841,6 +869,118 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     if ([n object] != plTable || restoringSelection) return;
     NSInteger r = [plTable selectedRow];
     if (r >= 0 && r < (NSInteger)[playlists count]) [self loadTracksFor:[playlists objectAtIndex:r]];
+}
+
+#pragma mark Режим волны
+- (NSString *)waveModeTitle:(NSString *)m {
+    if ([m isEqualToString:@"favorite"]) return @"Любимое";
+    if ([m isEqualToString:@"discover"]) return @"Незнакомое";
+    if ([m isEqualToString:@"popular"]) return @"Популярное";
+    return @"Любое";
+}
+- (void)chooseWaveMode:(id)s {
+    NSMenu *m = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+    NSString *cur = [api waveMode] ?: @"default";
+    NSArray *ids = [NSArray arrayWithObjects:@"default", @"favorite", @"discover", @"popular", nil];
+    for (NSString *i in ids) {
+        NSMenuItem *it = [m addItemWithTitle:[self waveModeTitle:i] action:@selector(setWaveMode:) keyEquivalent:@""];
+        [it setTarget:self]; [it setRepresentedObject:i];
+        [it setState:[i isEqualToString:cur] ? NSOnState : NSOffState];
+    }
+    [NSMenu popUpContextMenu:m withEvent:[NSApp currentEvent] forView:modeBtn];
+}
+- (void)setWaveMode:(NSMenuItem *)it {
+    NSString *m = [it representedObject];
+    [[NSUserDefaults standardUserDefaults] setObject:m forKey:@"waveMode"];
+    api.waveMode = m;
+    [modeBtn setTitle:[self waveModeTitle:m]];
+    if ([player wave]) [player startWave];      // перезапуск волны в новом режиме
+}
+
+#pragma mark Поиск
+- (void)applyFilter {
+    if (!inMain || !plTable) return;
+    NSString *q = [[searchField stringValue] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSMutableArray *pl = [NSMutableArray array];
+    for (YMPlaylist *p in allPlaylists) if (![q length] || [[p title] rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound) [pl addObject:p];
+    [playlists release]; playlists = [pl retain];
+    if (!searchMode) {
+        NSMutableArray *tr = [NSMutableArray array];
+        for (YMTrack *t in allTracks) {
+            if (![q length] || [[t title] rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound
+                || [[t artist] rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound) [tr addObject:t];
+        }
+        [tracks release]; tracks = allTracks ? [tr retain] : nil;
+    }
+    restoringSelection = YES;
+    [plTable reloadData]; [trTable reloadData];
+    NSUInteger idx = (selectedPlaylist && !searchMode) ? [playlists indexOfObject:selectedPlaylist] : NSNotFound;
+    if (idx != NSNotFound) [plTable selectRowIndexes:[NSIndexSet indexSetWithIndex:idx] byExtendingSelection:NO];
+    restoringSelection = NO;
+}
+- (void)controlTextDidChange:(NSNotification *)n {
+    if ([n object] != searchField) return;
+    if (searchMode) searchMode = NO;      // правка текста возвращает локальный фильтр
+    [self applyFilter];
+}
+- (void)searchEnter:(id)s {
+    NSString *q = [[searchField stringValue] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (![q length] || !api) { searchMode = NO; [self applyFilter]; return; }
+    [plStatus setStringValue:@"Поиск…"];
+    YMAPI *a = api;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSError *e = nil;
+        NSArray *list = [a searchTracks:q error:&e];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (a != api || !inMain) return;
+            if (!list) { [plStatus setStringValue:[e localizedDescription] ?: @"ошибка поиска"]; return; }
+            searchMode = YES;
+            [tracks release]; tracks = [list retain];
+            [trTable reloadData];
+            [plStatus setStringValue:[NSString stringWithFormat:@"Найдено треков: %lu", (unsigned long)[list count]]];
+        });
+    });
+}
+
+#pragma mark Загрузка своих треков в плейлист
+- (void)uploadToPlaylist:(id)s {
+    YMPlaylist *pl = selectedPlaylist;
+    if (!pl || [pl isLikes]) { [self setStatus:@"Выберите свой плейлист слева"]; return; }
+    if (uploading || !api) return;
+    [NSApp activateIgnoringOtherApps:YES];
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    [p setCanChooseFiles:YES]; [p setCanChooseDirectories:NO];
+    [p setAllowsMultipleSelection:YES];
+    [p setAllowedFileTypes:[NSArray arrayWithObjects:@"mp3", @"m4a", @"flac", @"ogg", @"wav", @"aac", nil]];
+    [p setPrompt:@"Загрузить"];
+    [p setMessage:[NSString stringWithFormat:@"Треки для плейлиста «%@»", [pl title]]];
+    if ([p runModal] != NSFileHandlingPanelOKButton || ![[p URLs] count]) return;
+    NSMutableArray *paths = [NSMutableArray array];
+    for (NSURL *u in [p URLs]) [paths addObject:[u path]];
+    uploading = YES;
+    YMAPI *a = api;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSUInteger ok = 0; NSString *lastErr = nil;
+        for (NSUInteger i = 0; i < [paths count]; i++) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [plStatus setStringValue:[NSString stringWithFormat:@"Загрузка %lu/%lu…", (unsigned long)i + 1, (unsigned long)[paths count]]];
+            });
+            NSError *e = nil;
+            if ([a uploadFile:[paths objectAtIndex:i] toPlaylist:pl error:&e]) ok++; else lastErr = [e localizedDescription];
+        }
+        [NSThread sleepForTimeInterval:ok ? 6 : 0];      // сервер обрабатывает файл несколько секунд
+        NSArray *pls = ok ? [a playlists:nil] : nil;
+        NSArray *trs = ok ? [a tracksOfPlaylist:pl error:nil] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            uploading = NO;
+            if (a != api || !inMain) return;
+            if (pls) { [allPlaylists release]; allPlaylists = [pls retain]; }
+            if (trs && selectedPlaylist == pl) { [allTracks release]; allTracks = [trs retain]; searchMode = NO; }
+            [self applyFilter];
+            [self setStatus:ok ? [NSString stringWithFormat:@"Загружено: %lu из %lu", (unsigned long)ok, (unsigned long)[paths count]]
+                               : [NSString stringWithFormat:@"Не загружено: %@", lastErr ?: @"ошибка"]];
+        });
+    });
 }
 
 #pragma mark Скачивание
@@ -958,6 +1098,10 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [n setSubtitle:[t artist]];
     [n setInformativeText:[[t album] length] ? [t album] : @"Сейчас играет"];
     if (img && [n respondsToSelector:@selector(setContentImage:)]) [n setContentImage:NormalizedImage(img, 256)];   // с 10.9
+    // Левая иконка уведомления = значок приложения (а он подменён обложкой). Ставим постоянный логотип.
+    NSString *icp = [[NSBundle mainBundle] pathForResource:@"AppIcon" ofType:@"png"];
+    NSImage *logo = icp ? [[[NSImage alloc] initWithContentsOfFile:icp] autorelease] : nil;
+    if (logo) { @try { [n setValue:NormalizedImage(logo, 128) forKey:@"_identityImage"]; [n setValue:[NSNumber numberWithBool:NO] forKey:@"_identityImageHasBorder"]; } @catch (NSException *ex) {} }
     NSUserNotificationCenter *c = [NSUserNotificationCenter defaultUserNotificationCenter];
     [c removeAllDeliveredNotifications];                              // чтобы не копились
     [c deliverNotification:n];

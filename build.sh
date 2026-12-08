@@ -54,6 +54,7 @@ cat > "$APP/Contents/Info.plist" <<PL
 </dict></plist>
 PL
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp Resources/AppIcon.png "$APP/Contents/Resources/AppIcon.png"
 cp Resources/Fonts/*.ttf "$APP/Contents/Resources/Fonts/"
 echo "APPL????" > "$APP/Contents/PkgInfo"
 
