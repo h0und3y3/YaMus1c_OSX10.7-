@@ -148,7 +148,7 @@ static void SkGrad(NSRect r, CGFloat topW, CGFloat botW, BOOL flipped) {
 static void SkBrushed(NSRect r, CGFloat alpha) {
     for (CGFloat y = NSMinY(r); y < NSMaxY(r); y += 2) {
         [[NSColor colorWithCalibratedWhite:(((int)y / 2) % 3 == 0) ? 1 : 0 alpha:alpha] setFill];
-        NSRectFill(NSMakeRect(NSMinX(r), y, NSWidth(r), 1));
+        NSRectFillUsingOperation(NSMakeRect(NSMinX(r), y, NSWidth(r), 1), NSCompositeSourceOver);
     }
 }
 
@@ -160,7 +160,7 @@ static void SkBrushed(NSRect r, CGFloat alpha) {
         NSRect b = [self bounds];
         SkGrad(b, 0.42, 0.22, YES);
         SkBrushed(b, 0.035);
-        [[NSColor colorWithCalibratedWhite:1 alpha:0.28] setFill]; NSRectFill(NSMakeRect(0, 0, b.size.width, 1));
+        [[NSColor colorWithCalibratedWhite:1 alpha:0.28] setFill]; NSRectFillUsingOperation(NSMakeRect(0, 0, b.size.width, 1), NSCompositeSourceOver);
         return;
     }
     [[YMTheme bg] setFill]; NSRectFill(r);
@@ -173,8 +173,8 @@ static void SkBrushed(NSRect r, CGFloat alpha) {
     if ([YMTheme skeuo]) {
         NSRect b = [self bounds];
         SkGrad(b, 0.23, 0.13, YES);
-        [[NSColor colorWithCalibratedWhite:0 alpha:0.7] setFill]; NSRectFill(NSMakeRect(0, 0, b.size.width, 1));
-        [[NSColor colorWithCalibratedWhite:1 alpha:0.12] setFill]; NSRectFill(NSMakeRect(0, 1, b.size.width, 1));
+        [[NSColor colorWithCalibratedWhite:0 alpha:0.7] setFill]; NSRectFillUsingOperation(NSMakeRect(0, 0, b.size.width, 1), NSCompositeSourceOver);
+        [[NSColor colorWithCalibratedWhite:1 alpha:0.12] setFill]; NSRectFillUsingOperation(NSMakeRect(0, 1, b.size.width, 1), NSCompositeSourceOver);
         return;
     }
     [YM_PANEL setFill]; NSRectFill(r);
@@ -338,7 +338,7 @@ static void DrawIcon(YMIcon icon, NSRect r, NSColor *c, BOOL up, BOOL filled) {
         } else SkGrad(br, tw, bw, fl);
         if (!pressed) {   // глянцевый блик на верхней половине
             NSRect gl = br; gl.size.height /= 2; if (!fl) gl.origin.y += br.size.height / 2;
-            [[NSColor colorWithCalibratedWhite:1 alpha:0.10] setFill]; NSRectFill(gl);
+            [[NSColor colorWithCalibratedWhite:1 alpha:0.10] setFill]; NSRectFillUsingOperation(gl, NSCompositeSourceOver);
         }
         [NSGraphicsContext restoreGraphicsState];
         [[NSColor colorWithCalibratedWhite:0 alpha:0.75] setStroke];

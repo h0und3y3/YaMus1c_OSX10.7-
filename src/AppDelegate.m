@@ -140,6 +140,27 @@ static NSTextField *MarqueeLike(NSTextField *src) {
     return m;
 }
 
+
+static NSInteger gMarqueeTick = 0;
+@interface YMMarqueeCell : NSTextFieldCell @end
+@implementation YMMarqueeCell
+- (void)drawInteriorWithFrame:(NSRect)frame inView:(NSView *)v {
+    NSAttributedString *as = [self attributedStringValue];
+    NSRect r = [self titleRectForBounds:frame];
+    CGFloat w = [as size].width, h = [as size].height;
+    if (w <= NSWidth(r) || !NSWidth(r)) { [super drawInteriorWithFrame:frame inView:v]; return; }
+    NSInteger pause = 25, cyc = pause + (NSInteger)w + 40 - (NSInteger)NSWidth(r) + 20;
+    NSInteger t = gMarqueeTick % cyc;
+    CGFloat off = t < pause ? 0 : (t - pause);
+    CGFloat maxOff = w - NSWidth(r) + 20;
+    if (off > maxOff) off = maxOff;      // доезжаем до конца и стоим, затем начинаем заново
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip(r);
+    [as drawAtPoint:NSMakePoint(r.origin.x - off, r.origin.y + floor((NSHeight(r) - h) / 2))];
+    [NSGraphicsContext restoreGraphicsState];
+}
+@end
+
 @interface AppDelegate () <NSWindowDelegate, NSMenuDelegate, YMWindowKeys, NSUserNotificationCenterDelegate> {
     YMWindow *window;
     YMRootView *root;
@@ -163,6 +184,7 @@ static NSTextField *MarqueeLike(NSTextField *src) {
     YMSlider *seek;
     YMButton *prevBtn, *playBtn, *nextBtn, *heartBtn, *dlBtn, *waveBtn, *plBtn, *eqBtn, *vizBtn, *modeBtn;
     NSTextField *searchField;
+    NSTimer *marqueeTimer;
     NSArray *allPlaylists, *allTracks;
     BOOL searchMode;
     BOOL uploading;
@@ -685,7 +707,13 @@ static NSTextField *MarqueeLike(NSTextField *src) {
 }
 
 #pragma mark Панели
+- (void)marqueeTick {
+    if (!inMain || !showPL) return;
+    gMarqueeTick++;
+    [plTable setNeedsDisplay:YES]; [trTable setNeedsDisplay:YES];
+}
 - (void)buildPanels {
+    if (!marqueeTimer) marqueeTimer = [NSTimer scheduledTimerWithTimeInterval:0.04 target:self selector:@selector(marqueeTick) userInfo:nil repeats:YES];
     // Визуализатор
     vizView = [[[YMVizView alloc] initWithFrame:NSMakeRect(0, kPlayerH, kW, kVizH)] autorelease];
     [vizView setHidden:YES];
@@ -752,6 +780,7 @@ static NSTextField *MarqueeLike(NSTextField *src) {
     plTable = [[[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 140, h)] autorelease];
     NSTableColumn *pc = [[[NSTableColumn alloc] initWithIdentifier:@"pl"] autorelease];
     [pc setWidth:138];
+    [pc setDataCell:[[[YMMarqueeCell alloc] initTextCell:@""] autorelease]];
     [plTable addTableColumn:pc];
     [plTable setDataSource:self]; [plTable setDelegate:self];
     [plPanel addSubview:DarkScroll(NSMakeRect(0, top, 140, h), plTable)];
@@ -759,6 +788,7 @@ static NSTextField *MarqueeLike(NSTextField *src) {
     trTable = [[[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, kW - 141, h)] autorelease];
     NSTableColumn *c1 = [[[NSTableColumn alloc] initWithIdentifier:@"title"] autorelease];
     [c1 setWidth:kW - 141 - 52];
+    [c1 setDataCell:[[[YMMarqueeCell alloc] initTextCell:@""] autorelease]];
     NSTableColumn *c2 = [[[NSTableColumn alloc] initWithIdentifier:@"dur"] autorelease];
     [c2 setWidth:44];
     [trTable addTableColumn:c1]; [trTable addTableColumn:c2];
