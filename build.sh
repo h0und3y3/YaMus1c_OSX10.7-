@@ -44,8 +44,8 @@ cat > "$APP/Contents/Info.plist" <<PL
 <key>CFBundleExecutable</key><string>YaMusic</string>
 <key>CFBundleIdentifier</key><string>ru.yamusic.mac</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>0.6.2</string>
-<key>CFBundleShortVersionString</key><string>0.6.2 Public Beta</string>
+<key>CFBundleVersion</key><string>0.7.1</string>
+<key>CFBundleShortVersionString</key><string>0.7.1 Public Beta</string>
 <key>LSMinimumSystemVersion</key><string>${BUILT}</string>
 <key>LSArchitecturePriority</key><array><string>x86_64</string></array>
 <key>ATSApplicationFontsPath</key><string>Fonts</string>

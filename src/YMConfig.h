@@ -15,4 +15,4 @@
 #define YM_WAVE_FROM       @"mobile-home-rup_main-user-onyourwave-default"
 #define YM_DIRECT_TTL      600.0
 
-#define YM_VERSION @"0.6.2 Public Beta"
+#define YM_VERSION @"0.7.1 Public Beta"

@@ -1,4 +1,4 @@
-# YaMusic 0.6.2 Public Beta для старых OS X (10.7–10.9+)
+# YaMusic 0.7.1 Public Beta для старых OS X (10.7–10.9+)
 
 Objective-C / AppKit, MRC, Intel x86_64. `build.sh` пробует deployment target 10.7 → 10.8 → 10.9 и берёт самый низкий, который собрался; тот же скрипт запускает GitHub Actions (`.github/workflows/build.yml`).
 

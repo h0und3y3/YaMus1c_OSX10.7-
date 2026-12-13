@@ -4,7 +4,6 @@
 #import "YMPlayer.h"
 #import "YMUI.h"
 #import "YMAudio.h"
-#import "YMConfig.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kW = 420, kPlayerH = 180, kVizH = 84, kEqH = 152, kPlH = 316, kLoginH = 340;
@@ -82,6 +81,63 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [tv setGridStyleMask:NSTableViewGridNone];
     [sv setDocumentView:tv];
     return sv;
+}
+
+
+#pragma mark Бегущая строка и иконка поиска
+@interface YMMarquee : NSTextField { CGFloat off; NSTimer *tm; int pause; }
+@end
+@implementation YMMarquee
+- (NSDictionary *)attrs { return [NSDictionary dictionaryWithObjectsAndKeys:[self font], NSFontAttributeName, [self textColor], NSForegroundColorAttributeName, nil]; }
+- (void)setStringValue:(NSString *)v { if (![v isEqualToString:[self stringValue]]) { off = 0; pause = 30; } [super setStringValue:v]; [self setNeedsDisplay:YES]; }
+- (void)viewDidMoveToWindow {
+    [tm invalidate]; tm = nil;
+    if ([self window]) tm = [NSTimer scheduledTimerWithTimeInterval:0.04 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+}
+- (void)viewWillMoveToWindow:(NSWindow *)w { if (!w) { [tm invalidate]; tm = nil; } }
+- (void)tick {
+    NSString *t = [self stringValue];
+    if (![t length]) return;
+    CGFloat w = [t sizeWithAttributes:[self attrs]].width;
+    if (w <= NSWidth([self bounds])) { if (off != 0) { off = 0; [self setNeedsDisplay:YES]; } return; }
+    if (pause > 0) { pause--; return; }
+    off += 1.0;
+    if (off >= w + 40) { off = 0; pause = 30; }
+    [self setNeedsDisplay:YES];
+}
+- (void)drawRect:(NSRect)r {
+    NSString *t = [self stringValue];
+    NSDictionary *a = [self attrs];
+    CGFloat w = [t sizeWithAttributes:a].width, h = [t sizeWithAttributes:a].height;
+    if (w <= NSWidth([self bounds])) { [super drawRect:r]; return; }
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip([self bounds]);
+    CGFloat y = floor((NSHeight([self bounds]) - h) / 2);
+    [t drawAtPoint:NSMakePoint(-off, y) withAttributes:a];
+    [t drawAtPoint:NSMakePoint(-off + w + 40, y) withAttributes:a];
+    [NSGraphicsContext restoreGraphicsState];
+}
+- (void)dealloc { [tm invalidate]; [super dealloc]; }
+@end
+
+@interface YMSearchIcon : NSView @end
+@implementation YMSearchIcon
+- (void)drawRect:(NSRect)r {
+    [YM_DIM setStroke];
+    NSBezierPath *c = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1.5, 4.5, 8, 8)];
+    [c setLineWidth:1.6]; [c stroke];
+    NSBezierPath *h = [NSBezierPath bezierPath];
+    [h moveToPoint:NSMakePoint(8, 6)]; [h lineToPoint:NSMakePoint(13, 1)];
+    [h setLineWidth:1.8]; [h setLineCapStyle:NSRoundLineCapStyle]; [h stroke];
+}
+@end
+
+static NSTextField *MarqueeLike(NSTextField *src) {
+    YMMarquee *m = [[[YMMarquee alloc] initWithFrame:[src frame]] autorelease];
+    [m setEditable:NO]; [m setSelectable:NO]; [m setBezeled:NO]; [m setBordered:NO]; [m setDrawsBackground:NO];
+    [m setFont:[src font]]; [m setTextColor:[src textColor]]; [m setAlignment:[src alignment]];
+    [m setStringValue:[src stringValue]];
+    return m;
 }
 
 @interface AppDelegate () <NSWindowDelegate, NSMenuDelegate, YMWindowKeys, NSUserNotificationCenterDelegate> {
@@ -216,6 +272,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     NSMenu *tm = [[[NSMenu alloc] initWithTitle:@"Тема"] autorelease];
     [self menuItem:@"Тёмная" action:@selector(setTheme:) tag:0 in:tm];
     [self menuItem:@"Светлая" action:@selector(setTheme:) tag:1 in:tm];
+    [self menuItem:@"Скевоморфизм" action:@selector(setTheme:) tag:2 in:tm];
     [themeItem setSubmenu:tm];
 
     NSMenuItem *accItem = [m addItemWithTitle:@"Цвет акцента" action:nil keyEquivalent:@""];
@@ -252,7 +309,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     SEL s = [it action];
     if (s == @selector(toggleGlow:)) [it setState:glowOn ? NSOnState : NSOffState];
     else if (s == @selector(toggleNotify:)) [it setState:notifyOn ? NSOnState : NSOffState];
-    else if (s == @selector(setTheme:)) [it setState:(([it tag] == 1) == [YMTheme light]) ? NSOnState : NSOffState];
+    else if (s == @selector(setTheme:)) [it setState:([it tag] == [YMTheme style]) ? NSOnState : NSOffState];
     else if (s == @selector(setAccent:)) [it setState:([it tag] == [YMTheme accentIndex]) ? NSOnState : NSOffState];
     return YES;
 }
@@ -275,7 +332,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [v addSubview:YMLabel(NSMakeRect(20, 226, 320, 26), @"Яндекс Музыка", 20, YES, [YMTheme strong], NSCenterTextAlignment)];
     [v addSubview:YMLabel(NSMakeRect(20, 202, 320, 18), [NSString stringWithFormat:@"Версия %@", YM_VERSION], 12, NO, YM_DIM, NSCenterTextAlignment)];
 
-    NSString *txt = @"Приложение работает на исходниках автора ra1nndev\nTelegram - @YaMuPlayer\nGithub - https://github.com/onidrainn/YaMus1c\nАвтор идеи - @h0und3y3 (tg)";
+    NSString *txt = @"Приложение работает на исходниках автора ra11ndev\nTelegram - @YaMuPlayer\nGithub - https://github.com/onidrainn/YaMus1c\nАвтор идеи - @h0und3y3 (tg)";
     NSMutableParagraphStyle *ps = [[[NSMutableParagraphStyle alloc] init] autorelease];
     [ps setAlignment:NSCenterTextAlignment]; [ps setLineSpacing:5];
     NSMutableAttributedString *as = [[[NSMutableAttributedString alloc] initWithString:txt attributes:
@@ -310,7 +367,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [[NSUserDefaults standardUserDefaults] setBool:notifyOn forKey:@"notifyOn"];
 }
 - (void)setTheme:(NSMenuItem *)it {
-    [YMTheme setLight:[it tag] == 1];
+    [YMTheme setStyle:[it tag]];
     [self rebuildUI];
 }
 - (void)setAccent:(NSMenuItem *)it {
@@ -587,6 +644,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
 
     titleLabel = YMLabel(NSMakeRect(120, 50, kW - 136, 20), @"Ничего не играет", 14, YES, [YMTheme strong], NSLeftTextAlignment);
     artistLabel = YMLabel(NSMakeRect(120, 70, kW - 136, 16), @"", 12, NO, YM_DIM, NSLeftTextAlignment);
+    titleLabel = MarqueeLike(titleLabel); artistLabel = MarqueeLike(artistLabel);
     [root addSubview:titleLabel]; [root addSubview:artistLabel];
 
     seek = [[[YMSlider alloc] initWithFrame:NSMakeRect(114, 92, kW - 126, 16)] autorelease];
@@ -675,7 +733,9 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     [plPanel addSubview:upBtn];
     [plStatus setFrame:NSMakeRect(104, 7, kW - 104 - 196, 14)];
 
-    searchField = [[[NSTextField alloc] initWithFrame:NSMakeRect(8, 28, kW - 16, 20)] autorelease];
+    YMSearchIcon *si = [[[YMSearchIcon alloc] initWithFrame:NSMakeRect(12, 30, 15, 16)] autorelease];
+    [plPanel addSubview:si];
+    searchField = [[[NSTextField alloc] initWithFrame:NSMakeRect(32, 28, kW - 40, 20)] autorelease];
     [[searchField cell] setPlaceholderString:@"Поиск по плейлистам и трекам (Enter — искать в Яндекс Музыке)"];
     [searchField setFont:YMFont(11, 0)];
     [searchField setTextColor:YM_FG];
@@ -952,7 +1012,7 @@ static NSScrollView *DarkScroll(NSRect f, NSTableView *tv) {
     NSOpenPanel *p = [NSOpenPanel openPanel];
     [p setCanChooseFiles:YES]; [p setCanChooseDirectories:NO];
     [p setAllowsMultipleSelection:YES];
-    [p setAllowedFileTypes:[NSArray arrayWithObjects:@"mp3", @"m4a", @"flac", @"ogg", @"wav", @"aac", nil]];
+    [p setAllowedFileTypes:[NSArray arrayWithObjects:@"mp3", @"m4a", @"flac", @"ogg", @"oga", @"opus", @"wav", @"aac", @"aif", @"aiff", @"wma", @"alac", @"ape", @"wv", nil]];
     [p setPrompt:@"Загрузить"];
     [p setMessage:[NSString stringWithFormat:@"Треки для плейлиста «%@»", [pl title]]];
     if ([p runModal] != NSFileHandlingPanelOKButton || ![[p URLs] count]) return;

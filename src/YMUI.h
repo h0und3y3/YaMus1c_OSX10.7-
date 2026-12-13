@@ -6,6 +6,9 @@
 @interface YMTheme : NSObject
 + (void)loadDefaults;
 + (BOOL)light;
++ (BOOL)skeuo;
++ (NSInteger)style;                      // 0 тёмная, 1 светлая, 2 скевоморфизм
++ (void)setStyle:(NSInteger)st;
 + (void)setLight:(BOOL)light;
 + (NSInteger)accentIndex;                 // 0…N-1 — из палитры, -1 — цвет обложки
 + (void)setAccentIndex:(NSInteger)i;

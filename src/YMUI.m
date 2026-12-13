@@ -4,7 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #pragma mark - Тема
-static BOOL gLight = NO;
+static BOOL gLight = NO, gSkeuo = NO;
 static NSInteger gAccent = 0;
 static NSColor *gCoverAccent = nil;
 
@@ -26,11 +26,18 @@ static NSArray *AccentTable(void) {
 @implementation YMTheme
 + (void)loadDefaults {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    gLight = [d boolForKey:@"themeLight"];
+    gLight = [d boolForKey:@"themeLight"]; gSkeuo = [d boolForKey:@"themeSkeuo"]; if (gSkeuo) gLight = NO;
     gAccent = [d objectForKey:@"accentIndex"] ? [d integerForKey:@"accentIndex"] : 0;
     if (gAccent >= (NSInteger)[AccentTable() count]) gAccent = 0;
 }
 + (BOOL)light { return gLight; }
++ (BOOL)skeuo { return gSkeuo; }
++ (NSInteger)style { return gSkeuo ? 2 : (gLight ? 1 : 0); }
++ (void)setStyle:(NSInteger)st {
+    gSkeuo = st == 2; gLight = st == 1;
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setBool:gLight forKey:@"themeLight"]; [d setBool:gSkeuo forKey:@"themeSkeuo"];
+}
 + (void)setLight:(BOOL)l { gLight = l; [[NSUserDefaults standardUserDefaults] setBool:l forKey:@"themeLight"]; }
 + (NSInteger)accentIndex { return gAccent; }
 + (void)setAccentIndex:(NSInteger)i { gAccent = i; [[NSUserDefaults standardUserDefaults] setInteger:i forKey:@"accentIndex"]; }
@@ -41,13 +48,13 @@ static NSArray *AccentTable(void) {
     if (gAccent < 0 && gCoverAccent) return gCoverAccent;
     return [self accentColorAtIndex:MAX(0, gAccent)];
 }
-+ (NSColor *)fg       { return [NSColor colorWithCalibratedWhite:gLight ? 0.12 : 0.93 alpha:1]; }
-+ (NSColor *)dim      { return [NSColor colorWithCalibratedWhite:gLight ? 0.42 : 0.55 alpha:1]; }
-+ (NSColor *)strong   { return [NSColor colorWithCalibratedWhite:gLight ? 0.0 : 1.0 alpha:1]; }
-+ (NSColor *)bg       { return [NSColor colorWithCalibratedWhite:gLight ? 0.97 : 0.0 alpha:1]; }
-+ (NSColor *)panel    { return [NSColor colorWithCalibratedWhite:gLight ? 0.92 : 0.07 alpha:1]; }
-+ (NSColor *)track    { return [NSColor colorWithCalibratedWhite:gLight ? 0.80 : 0.22 alpha:1]; }
-+ (NSColor *)disabled { return [NSColor colorWithCalibratedWhite:gLight ? 0.75 : 0.30 alpha:1]; }
++ (NSColor *)fg       { if (gSkeuo) return [NSColor colorWithCalibratedWhite:0.92 alpha:1]; return [NSColor colorWithCalibratedWhite:gLight ? 0.12 : 0.93 alpha:1]; }
++ (NSColor *)dim      { if (gSkeuo) return [NSColor colorWithCalibratedWhite:0.68 alpha:1]; return [NSColor colorWithCalibratedWhite:gLight ? 0.42 : 0.55 alpha:1]; }
++ (NSColor *)strong   { if (gSkeuo) return [NSColor whiteColor]; return [NSColor colorWithCalibratedWhite:gLight ? 0.0 : 1.0 alpha:1]; }
++ (NSColor *)bg       { if (gSkeuo) return [NSColor colorWithCalibratedWhite:0.28 alpha:1]; return [NSColor colorWithCalibratedWhite:gLight ? 0.97 : 0.0 alpha:1]; }
++ (NSColor *)panel    { if (gSkeuo) return [NSColor colorWithCalibratedWhite:0.19 alpha:1]; return [NSColor colorWithCalibratedWhite:gLight ? 0.92 : 0.07 alpha:1]; }
++ (NSColor *)track    { if (gSkeuo) return [NSColor colorWithCalibratedWhite:0.07 alpha:1]; return [NSColor colorWithCalibratedWhite:gLight ? 0.80 : 0.22 alpha:1]; }
++ (NSColor *)disabled { if (gSkeuo) return [NSColor colorWithCalibratedWhite:0.42 alpha:1]; return [NSColor colorWithCalibratedWhite:gLight ? 0.75 : 0.30 alpha:1]; }
 @end
 
 #pragma mark - Шрифт и цвета
@@ -112,6 +119,12 @@ NSTextField *YMLabel(NSRect f, NSString *s, CGFloat size, BOOL bold, NSColor *co
     [l setTextColor:color ?: YM_FG];
     [l setAlignment:al];
     [[l cell] setLineBreakMode:NSLineBreakByTruncatingTail];
+    if ([YMTheme skeuo]) {   // «тиснение»: тёмная тень под светлым текстом
+        [l setWantsLayer:YES];
+        CGColorRef sc = CGColorCreateGenericGray(0, 1);
+        [[l layer] setShadowColor:sc]; CGColorRelease(sc);
+        [[l layer] setShadowOpacity:0.85]; [[l layer] setShadowRadius:0]; [[l layer] setShadowOffset:CGSizeMake(0, -1)];
+    }
     return l;
 }
 
@@ -125,15 +138,47 @@ NSTextField *YMLabel(NSRect f, NSString *s, CGFloat size, BOOL bold, NSColor *co
 }
 @end
 
+
+#pragma mark - Скевоморфизм
+static void SkGrad(NSRect r, CGFloat topW, CGFloat botW, BOOL flipped) {
+    NSGradient *g = [[[NSGradient alloc] initWithStartingColor:[NSColor colorWithCalibratedWhite:flipped ? topW : botW alpha:1]
+                                                   endingColor:[NSColor colorWithCalibratedWhite:flipped ? botW : topW alpha:1]] autorelease];
+    [g drawInRect:r angle:90];
+}
+static void SkBrushed(NSRect r, CGFloat alpha) {
+    for (CGFloat y = NSMinY(r); y < NSMaxY(r); y += 2) {
+        [[NSColor colorWithCalibratedWhite:(((int)y / 2) % 3 == 0) ? 1 : 0 alpha:alpha] setFill];
+        NSRectFill(NSMakeRect(NSMinX(r), y, NSWidth(r), 1));
+    }
+}
+
 @implementation YMRootView
 - (BOOL)isFlipped { return YES; }
 - (BOOL)isOpaque { return NO; }
-- (void)drawRect:(NSRect)r { [[YMTheme bg] setFill]; NSRectFill(r); }
+- (void)drawRect:(NSRect)r {
+    if ([YMTheme skeuo]) {
+        NSRect b = [self bounds];
+        SkGrad(b, 0.42, 0.22, YES);
+        SkBrushed(b, 0.035);
+        [[NSColor colorWithCalibratedWhite:1 alpha:0.28] setFill]; NSRectFill(NSMakeRect(0, 0, b.size.width, 1));
+        return;
+    }
+    [[YMTheme bg] setFill]; NSRectFill(r);
+}
 @end
 
 @implementation YMFlipView
 - (BOOL)isFlipped { return YES; }
-- (void)drawRect:(NSRect)r { [YM_PANEL setFill]; NSRectFill(r); }
+- (void)drawRect:(NSRect)r {
+    if ([YMTheme skeuo]) {
+        NSRect b = [self bounds];
+        SkGrad(b, 0.23, 0.13, YES);
+        [[NSColor colorWithCalibratedWhite:0 alpha:0.7] setFill]; NSRectFill(NSMakeRect(0, 0, b.size.width, 1));
+        [[NSColor colorWithCalibratedWhite:1 alpha:0.12] setFill]; NSRectFill(NSMakeRect(0, 1, b.size.width, 1));
+        return;
+    }
+    [YM_PANEL setFill]; NSRectFill(r);
+}
 @end
 
 #pragma mark - Иконки
@@ -258,41 +303,82 @@ static void DrawIcon(YMIcon icon, NSRect r, NSColor *c, BOOL up, BOOL filled) {
 
 - (void)drawRect:(NSRect)dirty {
     NSRect b = [self bounds];
+    BOOL sk = [YMTheme skeuo];
+    BOOL fl = [self isFlipped];
     NSColor *c = !enabled ? [YMTheme disabled]
                : toggled ? YM_ACCENT
                : (hover || pressed) ? [YMTheme strong] : YM_DIM;
+    if (sk && enabled && icon != YMIconClose && icon != YMIconMinimize) c = (toggled || hover || pressed) ? [NSColor whiteColor] : [NSColor colorWithCalibratedWhite:0.88 alpha:1];
 
     if (icon == YMIconClose || icon == YMIconMinimize) {
         NSColor *dot = icon == YMIconClose ? [NSColor colorWithCalibratedRed:1 green:0.37 blue:0.34 alpha:1]
                                            : [NSColor colorWithCalibratedRed:1 green:0.78 blue:0.2 alpha:1];
-        if (!hover) dot = [dot colorWithAlphaComponent:0.55];
-        [dot setFill];
+        if (!hover && !sk) dot = [dot colorWithAlphaComponent:0.55];
         CGFloat d = MIN(b.size.width, b.size.height) - 2;
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(b.origin.x + (b.size.width - d) / 2, b.origin.y + (b.size.height - d) / 2, d, d)] fill];
+        NSRect dr = NSMakeRect(b.origin.x + (b.size.width - d) / 2, b.origin.y + (b.size.height - d) / 2, d, d);
+        NSBezierPath *dp = [NSBezierPath bezierPathWithOvalInRect:dr];
+        if (sk) {
+            NSGradient *g = [[[NSGradient alloc] initWithStartingColor:[dot blendedColorWithFraction:0.55 ofColor:[NSColor whiteColor]] endingColor:[dot shadowWithLevel:0.35]] autorelease];
+            [g drawInBezierPath:dp angle:fl ? 90 : -90];
+            [[NSColor colorWithCalibratedWhite:0 alpha:0.6] setStroke]; [dp setLineWidth:1]; [dp stroke];
+        } else { [dot setFill]; [dp fill]; }
         return;
     }
-    if (pill) {
+    if (sk) {
+        NSRect br = NSInsetRect(b, 1, 1.5);
+        CGFloat rad = pill ? br.size.height / 2 : MIN(6, br.size.height / 2);
+        NSBezierPath *bp = [NSBezierPath bezierPathWithRoundedRect:br xRadius:rad yRadius:rad];
+        CGFloat tw = pressed ? 0.22 : (hover ? 0.56 : 0.50), bw = pressed ? 0.32 : 0.27;
+        [NSGraphicsContext saveGraphicsState];
+        [bp addClip];
+        if (toggled && enabled) {
+            NSColor *a = YM_ACCENT;
+            NSGradient *g = [[[NSGradient alloc] initWithStartingColor:[a blendedColorWithFraction:0.35 ofColor:[NSColor whiteColor]] endingColor:[a shadowWithLevel:0.4]] autorelease];
+            [g drawInRect:br angle:fl ? 90 : -90];
+        } else SkGrad(br, tw, bw, fl);
+        if (!pressed) {   // глянцевый блик на верхней половине
+            NSRect gl = br; gl.size.height /= 2; if (!fl) gl.origin.y += br.size.height / 2;
+            [[NSColor colorWithCalibratedWhite:1 alpha:0.10] setFill]; NSRectFill(gl);
+        }
+        [NSGraphicsContext restoreGraphicsState];
+        [[NSColor colorWithCalibratedWhite:0 alpha:0.75] setStroke];
+        NSBezierPath *ob = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(br, 0.5, 0.5) xRadius:rad yRadius:rad];
+        [ob setLineWidth:1]; [ob stroke];
+        [[NSColor colorWithCalibratedWhite:1 alpha:pressed ? 0.05 : 0.30] setStroke];
+        NSBezierPath *ib = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(br, 1.5, 1.5) xRadius:rad - 1 yRadius:rad - 1];
+        [ib setLineWidth:1]; [ib stroke];
+    } else if (pill) {
         NSBezierPath *r = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(b, 0.5, 0.5) xRadius:b.size.height / 2 yRadius:b.size.height / 2];
         [c setStroke]; [r setLineWidth:1]; [r stroke];
     }
     CGFloat isz = MIN(b.size.height - 8, 16);
     if (icon == YMIconPlay || icon == YMIconPause) isz = MIN(b.size.height - 6, 18);
     BOOL hasTitle = title.length > 0;
-    NSDictionary *attr = @{NSFontAttributeName: YMFont(11, 1), NSForegroundColorAttributeName: c};
-    NSSize ts = hasTitle ? [title sizeWithAttributes:attr] : NSZeroSize;
+    NSSize ts = hasTitle ? [title sizeWithAttributes:@{NSFontAttributeName: YMFont(11, 1)}] : NSZeroSize;
     CGFloat gap = (icon != YMIconNone && hasTitle) ? 5 : 0;
     CGFloat iw = icon != YMIconNone ? isz : 0;
     CGFloat total = iw + gap + ts.width;
     CGFloat sx = b.origin.x + (b.size.width - total) / 2;
-    if (icon != YMIconNone) {
-        NSRect ir = NSMakeRect(sx, b.origin.y + (b.size.height - isz) / 2, isz, isz);
-        DrawIcon(icon, ir, c, chevronUp, icon == YMIconHeart ? toggled : NO);
+    for (int pass = sk ? 0 : 1; pass < 2; pass++) {
+        NSColor *pc = pass == 0 ? [NSColor colorWithCalibratedWhite:0 alpha:0.7] : c;
+        CGFloat dy = pass == 0 ? (fl ? 1 : -1) : 0;
+        NSDictionary *attr = @{NSFontAttributeName: YMFont(11, 1), NSForegroundColorAttributeName: pc};
+        if (icon != YMIconNone) {
+            NSRect ir = NSMakeRect(sx, b.origin.y + (b.size.height - isz) / 2 + dy, isz, isz);
+            DrawIcon(icon, ir, pc, chevronUp, icon == YMIconHeart ? toggled : NO);
+        }
+        if (hasTitle) [title drawAtPoint:NSMakePoint(sx + iw + gap, b.origin.y + (b.size.height - ts.height) / 2 + dy) withAttributes:attr];
     }
-    if (hasTitle) [title drawAtPoint:NSMakePoint(sx + iw + gap, b.origin.y + (b.size.height - ts.height) / 2) withAttributes:attr];
 }
 @end
 
 #pragma mark - Слайдер
+static void SkKnob(NSRect r) {
+    NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:r];
+    NSGradient *g = [[[NSGradient alloc] initWithStartingColor:[NSColor colorWithCalibratedWhite:0.55 alpha:1] endingColor:[NSColor colorWithCalibratedWhite:0.98 alpha:1]] autorelease];
+    [g drawInBezierPath:p angle:90];
+    [[NSColor colorWithCalibratedWhite:0 alpha:0.8] setStroke]; [p setLineWidth:1]; [p stroke];
+}
 @implementation YMSlider
 @synthesize minValue, maxValue, value, vertical, continuous, dragging, target, action;
 - (instancetype)initWithFrame:(NSRect)f { if ((self = [super initWithFrame:f])) { maxValue = 1; } return self; }
@@ -329,6 +415,7 @@ static void DrawIcon(YMIcon icon, NSRect r, NSColor *c, BOOL up, BOOL filled) {
     NSRect b = [self bounds];
     CGFloat pad = 6;
     double f = [self fraction];
+    BOOL sk = [YMTheme skeuo];
     [[YMTheme track] setFill];
     if (vertical) {
         CGFloat x = b.size.width / 2 - 1, len = b.size.height - 2 * pad, ky = pad + f * len;
@@ -336,15 +423,17 @@ static void DrawIcon(YMIcon icon, NSRect r, NSColor *c, BOOL up, BOOL filled) {
         [YM_ACCENT setFill];
         NSRect fill = minValue < 0 ? NSMakeRect(x, MIN(ky, pad + len / 2), 2, fabs(ky - (pad + len / 2))) : NSMakeRect(x, pad, 2, ky - pad);
         NSRectFill(fill);
-        [[YMTheme strong] setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(b.size.width / 2 - 4, ky - 4, 8, 8)] fill];
+        if (sk) SkKnob(NSMakeRect(b.size.width / 2 - 6, ky - 6, 12, 12));
+        else { [[YMTheme strong] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(b.size.width / 2 - 4, ky - 4, 8, 8)] fill]; }
     } else {
         CGFloat y = b.size.height / 2 - 1.5, len = b.size.width - 2 * pad, kx = pad + f * len;
         [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(pad, y, len, 3) xRadius:1.5 yRadius:1.5] fill];
         [YM_ACCENT setFill];
         [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(pad, y, kx - pad, 3) xRadius:1.5 yRadius:1.5] fill];
-        [[YMTheme strong] setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(kx - 4, b.size.height / 2 - 4, 8, 8)] fill];
+        if (sk) SkKnob(NSMakeRect(kx - 6, b.size.height / 2 - 6, 12, 12));
+        else { [[YMTheme strong] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(kx - 4, b.size.height / 2 - 4, 8, 8)] fill]; }
     }
 }
 @end

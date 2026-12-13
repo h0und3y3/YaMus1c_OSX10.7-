@@ -146,6 +146,7 @@ static NSMutableURLRequest *PlainRequest(NSURL *url) {
     if (code < 200 || code >= 300) { if (err) *err = YMErr([NSString stringWithFormat:@"HTTP ошибка %ld", (long)code]); return nil; }
     id obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
     id res = [obj isKindOfClass:[NSDictionary class]] ? obj[@"result"] : nil;
+    if ((!res || res == [NSNull null]) && [path hasPrefix:@"/loader"] && [obj isKindOfClass:[NSDictionary class]]) res = obj;   // loader отвечает без обёртки result
     if (!res || res == [NSNull null]) { if (err) *err = YMErr(@"Пустой ответ сервера"); return nil; }
     return res;
 }
