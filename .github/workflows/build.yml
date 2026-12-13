@@ -10,11 +10,7 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-<<<<<<< HEAD
-      - name: Build YaMusic.app (x86_64, lowest deployment target that links: 10.7 → 10.8 → 10.9)
-=======
       - name: Build YaMusic app
->>>>>>> f75b5fe522c4b81e39b5ea950dac3587a0551175
         run: ./build.sh
       - name: Verify deployment target
         run: |
